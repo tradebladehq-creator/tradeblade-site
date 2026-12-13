@@ -69,14 +69,14 @@ var TBHedge = (function(){
     d.steps.forEach(s => { if(s.rec){ const reachP = ends.filter(e => d.steps.indexOf(S[e.step]) >= d.steps.indexOf(s)).reduce((a, e) => a + e.p, 0);
       const c = 2 * COST[s.sz] - Number(s.sz.split("/")[1]) * (SAVE_STOP + SAVE_TARGET); s._loopCost = c; loopCost += reachP * s._p.loops * c; } });
     const ev = ends.reduce((a, e) => a + e.p * e.net, 0) - loopCost;
-    const reach = {}, avg = {};
+    const reach = {}, avg = {}, loopAt = {};
     d.steps.forEach((s, i) => {
       const below = ends.filter(e => d.steps.indexOf(S[e.step]) >= i);
       const pr = below.reduce((a, e) => a + e.p, 0); reach[s.id] = pr;
       let lc = 0; d.steps.forEach((t, j) => { if(t.rec && j >= i){ const rp = ends.filter(e => d.steps.indexOf(S[e.step]) >= j).reduce((a, e) => a + e.p, 0); lc += rp * t._p.loops * t._loopCost; } });
-      avg[s.id] = (below.reduce((a, e) => a + e.p * e.net, 0) - lc) / pr;
+      avg[s.id] = (below.reduce((a, e) => a + e.p * e.net, 0) - lc) / pr; loopAt[s.id] = lc / pr;
     });
-    return { d, S, ends, ev, reach, avg };
+    return { d, S, ends, ev, reach, avg, loopAt };
   }
 
 
@@ -84,5 +84,17 @@ var TBHedge = (function(){
   const SEATS = { lucid: { days: 2.09, max: 5 }, apex: { days: 10.57, max: 20 } };
   function monthly(f){ const m = model(f); return 2.5 * m.ev / SEATS[f].days * 21; }
   // the page's stage id for a ladder step ("ev", Lucid "t1".."t3"/"r", Apex "f0".."f3")
-  return { FIRMS: FIRMS, SEATS: SEATS, model: model, monthly: monthly };
+  // The working behind one stage's average (the pair card's little box): each way an account at this stage can end, its
+  // share and what it makes, weighted so the rows add up to the average; and the same average split into its parts.
+  function detail(f, id){
+    const m = model(f), i = id && m.S[id] ? m.d.steps.indexOf(m.S[id]) : 0, st = m.d.steps[i];
+    const below = m.ends.filter(e => m.d.steps.indexOf(m.S[e.step]) >= i), pr = below.reduce((a, e) => a + e.p, 0);
+    const rows = below.map(e => ({ name: e.name, share: e.p / pr, net: e.net, w: e.p * e.net / pr }));
+    const loop = m.loopAt[st.id] || 0;
+    const sum = g => below.reduce((a, e) => a + e.p * g(e.L), 0) / pr;
+    const parts = { fees: sum(L => L.fees.reduce((a, x) => a + x[1], 0)), hedge: sum(L => L.hedge.reduce((a, x) => a + x[1], 0)),
+                    pay: sum(L => L.pay), cost: sum(L => L.cost) + loop, tb: sum(L => L.tb) };
+    return { firm: m.d.name, stage: st.id, stageName: st.name, avg: m.avg[st.id], rows: rows, loop: loop, parts: parts };
+  }
+  return { FIRMS: FIRMS, SEATS: SEATS, model: model, monthly: monthly, detail: detail };
 })();
