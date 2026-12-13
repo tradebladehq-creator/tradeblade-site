@@ -3,7 +3,11 @@
    finish, the odds of each (no edge on direction: target first stop/(target+stop)), the average per evaluation, the
    average for an account at each stage, and per month with funded accounts side by side.
    Costs per trade are measured (commission + entry and exit fills, 2026-11-11), with the stop-limit savings.
-   Fees: Lucid $150.50, Apex $49 + $129 activation. Kept in step with EVAL_FARMING_PLAYBOOK.md ("the ladder AS RUN"). */
+   Fees: Lucid $150.50, Apex $49 + $129 activation. Kept in step with EVAL_FARMING_PLAYBOOK.md ("the ladder AS RUN").
+   TradeBlade's own per-event fee is taken off each ending (tb on a step = the fee for the ending it loses into), the
+   schedule in cloudflare-worker/billing-core.js BILL_FEES (2026-10-20): Lucid eval failed $4; blown before payout 1 on
+   trade 1 $11, trade 2 $20, trade 3 $21; payout 1 $0; blown after payout 1, any trade, $14. Apex events are not priced
+   there yet (billingFee returns 0 for Apex), so Apex endings carry none. Change both together. */
 var TBHedge = (function(){
   const COST = { "2/2": 10.05, "2/6": 34.60, "1/3": 18.89, "1/6": 30.90, "1/7": 31.68, "1/5": 32.00 };
   const SAVE_STOP = 1.44, SAVE_TARGET = 0.65;
@@ -22,11 +26,11 @@ var TBHedge = (function(){
     lucid: {
       name: "Lucid", fees: [["Evaluation fee", 150.50]], onPass: [],
       steps: [
-        { id: "ev", name: "Evaluation", sz: "2/2", per: 1, tgt: 3000, stp: 2000, tT: 1, tS: 1, win: "t1", lose: "Evaluation fails", },
-        { id: "t1", name: "Funded", sz: "2/6", per: 3, tgt: 1640, stp: 2000, tT: 1, tS: 1, win: "t2", lose: "Funded, blew at stage 1", },
-        { id: "t2", name: "Funded, stage 2", sz: "1/6", per: 6, tgt: 1640, stp: 2000, tT: 1, tS: 1, win: "t3", lose: "Funded, blew at stage 2", },
-        { id: "t3", name: "Funded, stage 3", sz: "1/7", per: 7, tgt: 820, stp: 3180, tT: 1, tS: 1, win: "r", lose: "Funded, blew at stage 3", pay: 1800, },
-        { id: "r", name: "Payout 1", sz: "1/5", per: 5, tgt: 0, stp: 2000, tT: 0, tS: 1, win: null, lose: "Payout 1, then blew", minOnly: true, },
+        { id: "ev", name: "Evaluation", sz: "2/2", per: 1, tgt: 3000, stp: 2000, tT: 1, tS: 1, win: "t1", lose: "Evaluation fails", tb: 4, },
+        { id: "t1", name: "Funded", sz: "2/6", per: 3, tgt: 1640, stp: 2000, tT: 1, tS: 1, win: "t2", lose: "Funded, blew at stage 1", tb: 11, },
+        { id: "t2", name: "Funded, stage 2", sz: "1/6", per: 6, tgt: 1640, stp: 2000, tT: 1, tS: 1, win: "t3", lose: "Funded, blew at stage 2", tb: 20, },
+        { id: "t3", name: "Funded, stage 3", sz: "1/7", per: 7, tgt: 820, stp: 3180, tT: 1, tS: 1, win: "r", lose: "Funded, blew at stage 3", pay: 1800, tb: 21, },
+        { id: "r", name: "Payout 1", sz: "1/5", per: 5, tgt: 0, stp: 2000, tT: 0, tS: 1, win: null, lose: "Payout 1, then blew", minOnly: true, tb: 14, },
       ],
     },
   };
@@ -40,16 +44,17 @@ var TBHedge = (function(){
       L.cost += n * COST[s.sz] - n * Number(s.sz.split("/")[1]) * (won ? SAVE_TARGET : SAVE_STOP);
       L.trades += n;
     }
-    function value(L){ return L.fees.reduce((a, x) => a - x[1], 0) + L.hedge.reduce((a, x) => a + x[1], 0) + L.pay - L.cost; }
+    function value(L){ return L.fees.reduce((a, x) => a - x[1], 0) + L.hedge.reduce((a, x) => a + x[1], 0) + L.pay - L.cost - L.tb; }
     function walk(id, L, p){
       const s = S[id];
       let pw = s.stp ? s.stp / (s.tgt + s.stp) : 0;
-      if(s.minOnly){ const E = clone(L); trade(E, s, false); ends.push({ name: s.lose, L: E, p: p, step: id }); return; }
+      if(s.minOnly){ const E = clone(L); trade(E, s, false); E.tb += s.tb || 0; ends.push({ name: s.lose, L: E, p: p, step: id }); return; }
       let pExitWin = pw, pExitLose = 1 - pw, loop = 0;
       if(s.rec){ const r = (1 - pw) * 0.5; pExitWin = pw / (1 - r); pExitLose = (1 - pw) * 0.5 / (1 - r); loop = r / (1 - r); }
       s._p = { win: pw, exitWin: pExitWin, exitLose: pExitLose, loops: loop };
       const E = clone(L);
       if(s.rec){ trade(E, s, false); trade(E, s, false); } else trade(E, s, false);
+      E.tb += s.tb || 0;
       ends.push({ name: s.rec || s.lose, L: E, p: p * pExitLose, step: id, loops: p * pExitLose * 0 });
       const W = clone(L); trade(W, s, true); if(s.pay) W.pay += s.pay;
       if(id === "ev") d.onPass.forEach(x => W.fees.push(x));
@@ -57,8 +62,8 @@ var TBHedge = (function(){
         ends.push({ name: s.finalName, L: F, p: p * pExitWin, step: id, min: true }); return; }
       walk(s.win, W, p * pExitWin);
     }
-    const clone = L => ({ fees: L.fees.slice(), hedge: L.hedge.slice(), pay: L.pay, cost: L.cost, trades: L.trades });
-    walk(d.steps[0].id, { fees: d.fees.slice(), hedge: [], pay: 0, cost: 0, trades: 0 }, 1);
+    const clone = L => ({ fees: L.fees.slice(), hedge: L.hedge.slice(), pay: L.pay, cost: L.cost, trades: L.trades, tb: L.tb });
+    walk(d.steps[0].id, { fees: d.fees.slice(), hedge: [], pay: 0, cost: 0, trades: 0, tb: 0 }, 1);
     ends.forEach(e => e.net = value(e.L));
     let loopCost = 0;
     d.steps.forEach(s => { if(s.rec){ const reachP = ends.filter(e => d.steps.indexOf(S[e.step]) >= d.steps.indexOf(s)).reduce((a, e) => a + e.p, 0);

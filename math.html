@@ -179,7 +179,7 @@
 <div class="top">
   <div>
     <h1>What a <span class="tb">TradeBlade</span> account makes</h1>
-    <p class="intro">Every evaluation ends one of a few ways. Each figure is what the account makes in real money, start to finish: fees, the hedge in your own brokerage account, payouts and trading costs.</p>
+    <p class="intro">Every evaluation ends one of a few ways. Each figure is what the account makes in real money, start to finish: fees, the hedge in your own brokerage account, payouts, trading costs and <span class="tb">TradeBlade</span>'s fee.</p>
   </div>
   <div class="seg"><button data-f="lucid" class="on">Lucid</button><button data-f="apex">Apex</button></div>
 </div>
@@ -213,6 +213,7 @@ function why(e){
   const rows = [["Fees", -fees], ["Hedge account result", hedge]];
   if(L.pay) rows.push(["Payouts received", L.pay]);
   rows.push(["Commissions and fills", -L.cost]);
+  if(L.tb) rows.push(["TradeBlade fee", -L.tb]);
   return '<div class="why"><table>' + rows.map(r => `<tr><td>${r[0]}</td><td class="a ${r[1] < 0 ? "neg" : "pos"}">${money(r[1])}</td></tr>`).join("")
     + `<tr class="tot"><td>Net, start to finish</td><td class="a ${e.net < 0 ? "neg" : "pos"}">${money(e.net)}</td></tr></table>`
     + (e.min ? '<p class="note">The least this ending makes: once the floor is locked the account can always fall this far. Accounts that keep paying out make more.</p>' : "")
@@ -239,7 +240,9 @@ function render(){
     + `<tr class="det" id="det${i}" style="display:none"><td colspan="3">${why(e)}</td></tr>`).join("")
     + `<tr class="tot2"><td>Average per evaluation</td><td class="n">100</td><td class="n pos">${money(M.ev)}</td></tr>`;
   document.querySelectorAll("tr.row").forEach(el => el.onclick = () => { const t = $("#det" + el.dataset.i); t.style.display = t.style.display === "none" ? "" : "none"; });
-  $("#how").innerHTML = "How this is worked out. The odds come from each trade's target and stop, with no edge on direction: a trade that risks $1,000 to make $1,800 makes it 1,000 times out of 2,800. Commissions and fills are the measured cost of <span class=\"tb\">TradeBlade</span>'s own trades. Each month is 21 trading days; a funded account is replaced by the next passed evaluation, and every 2.5 evaluations bought give one. Endings after a payout are counted at their least, the payout plus the blow after it, so averages near a payout are on the low side. Fees: " + d.fees.concat(d.onPass).map(x => x[0].toLowerCase() + " $" + x[1].toFixed(x[1] % 1 ? 2 : 0)).join(", ") + ".";
+  $("#how").innerHTML = "How this is worked out. The odds come from each trade's target and stop, with no edge on direction: a trade that risks $1,000 to make $1,800 makes it 1,000 times out of 2,800. Commissions and fills are the measured cost of <span class=\"tb\">TradeBlade</span>'s own trades. Each month is 21 trading days; a funded account is replaced by the next passed evaluation, and every 2.5 evaluations bought give one. Endings after a payout are counted at their least, the payout plus the blow after it, so averages near a payout are on the low side. Fees: " + d.fees.concat(d.onPass).map(x => x[0].toLowerCase() + " $" + x[1].toFixed(x[1] % 1 ? 2 : 0)).join(", ") + ". "
+    + (firm === "lucid" ? "Every figure is after <span class=\"tb\">TradeBlade</span>'s own fee for the event that ends the account: evaluation fails $4; funded account blown on its first, second or third trade $11, $20 or $21; payout 1 $0; blown after payout 1 $14."
+                      : "<span class=\"tb\">TradeBlade</span> charges no per-event fee on Apex accounts yet.");
 }
 function setFirm(f){ firm = f; const h = (location.hash || "").slice(1).split("/"); cur = h[0] === f && h[1] ? h[1] : ""; render(); }
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { location.hash = ""; setFirm(b.dataset.f); });
